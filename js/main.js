@@ -3,17 +3,25 @@
     
     // Initiate the wowjs
     new WOW().init();
+   
     
 document.addEventListener("DOMContentLoaded", function () {
     function openImage(src) {
         const overlay = document.getElementById('overlay');
         const largeImage = document.getElementById('largeImage');
+        if (!overlay || !largeImage) return;
         largeImage.src = src;
-        overlay.style.display = 'flex';
+        overlay.classList.add('is-open');
+        overlay.setAttribute('aria-hidden', 'false');
     }
 
     function closeImage() {
-        document.getElementById('overlay').style.display = 'none';
+        const overlay = document.getElementById('overlay');
+        const largeImage = document.getElementById('largeImage');
+        if (!overlay) return;
+        overlay.classList.remove('is-open');
+        overlay.setAttribute('aria-hidden', 'true');
+        if (largeImage) largeImage.removeAttribute('src');
     }
 
     window.openImage = openImage;
@@ -76,34 +84,6 @@ document.addEventListener("DOMContentLoaded", function () {
     });
     
     
-$(document).ready(function () {
-    var videoModal = $('#videoModal');
-    var videoPlayer = $('#videoPlayer');
-    var videoSource = $('#videoSource');
-
-    videoModal.on('show.bs.modal', function (event) {
-        var button = $(event.relatedTarget);
-        var videoSrc = button.data("src");
-
-        // إعادة تعيين المصدر بطريقة متوافقة مع iOS
-        videoPlayer[0].pause(); // إيقاف أي تشغيل سابق
-        videoSource.attr("src", videoSrc);
-        videoPlayer[0].load(); // تحميل الفيديو
-
-        // التأكد من دعم التشغيل التلقائي عبر كتم الصوت (خاص بـ iPhone)
-        videoPlayer[0].muted = true;
-        videoPlayer[0].play().catch(function () {
-            console.log("يجب على المستخدم الضغط للتشغيل في iOS.");
-        });
-    });
-
-    // عند إغلاق المودال، يتم إيقاف الفيديو وإزالة المصدر
-    videoModal.on('hidden.bs.modal', function () {
-        videoPlayer[0].pause();
-        videoSource.attr("src", ""); // تفريغ المصدر لمنع التشغيل بالخلفية
-    });
-});
-
 
     // Testimonial Slider
     $('.testimonial-slider').slick({

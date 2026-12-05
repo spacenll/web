@@ -4,7 +4,7 @@
 body {
     color: #666666;
     background: #dddddd;
-    font-family: 'Poppins', sans-serif;
+  
     font-weight: 400;
     direction: rtl;
     font-family: Zain;
@@ -46,7 +46,7 @@ section{
         }
     .image-box1 img {
            
-            width: 100%;
+         
   
            border-radius: 30px;
     object-fit: contain;
