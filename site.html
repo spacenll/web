@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>استكمال بيانات العقارات</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 18px; color: #111; background: #fff; font-family: Arial, Tahoma, sans-serif; font-size: 16px; }
+    main { width: 100%; max-width: 560px; margin: 0 auto; }
+    h1 { margin: 0 0 16px; font-size: 21px; font-weight: 600; }
+    .line { margin: 10px 0; }
+    .progress { margin-bottom: 18px; padding: 10px 0; border-top: 1px solid #ddd; border-bottom: 1px solid #ddd; font-weight: 700; }
+    .field-title { display: block; margin: 14px 0 6px; font-weight: 700; }
+    input { display: block; width: 100%; min-height: 44px; margin-top: 6px; padding: 9px 10px; border: 1px solid #bbb; border-radius: 3px; background: #fff; color: #111; font-size: 16px; }
+    button { min-height: 42px; padding: 9px 13px; border: 1px solid #888; border-radius: 3px; color: #111; background: #f6f6f6; font-size: 15px; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 15px; }
+    .actions button { flex: 1 1 130px; }
+    .primary { background: #111; color: #fff; border-color: #111; }
+    .message { margin: 14px 0; min-height: 22px; color: #444; font-size: 14px; line-height: 1.6; }
+    .error { color: #a00000; }
+    .hidden { display: none !important; }
+    .login { max-width: 360px; }
+    @media (max-width: 420px) { body { padding: 14px; } h1 { font-size: 19px; } .actions button { flex-basis: 100%; } }
+  </style>
+</head>
+<body>
+<main>
+  <section id="login" class="login">
+    <h1>استكمال بيانات العقارات</h1>
+    <div class="line">أدخل رمز المدير لعرض العقارات غير المكتملة.</div>
+    <label class="field-title" for="pin">رمز المدير</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="أدخل الرمز">
+    <div class="actions"><button id="loginBtn" class="primary" onclick="login()">دخول</button></div>
+    <div id="loginMsg" class="message" role="status"></div>
+  </section>
+
+  <section id="app" class="hidden">
+    <h1>استكمال بيانات العقارات</h1>
+    <div id="progress" class="progress">عدد العقارات غير المكتملة: —</div>
+    <div class="line"><strong>نوع العقار:</strong> <span id="type">—</span></div>
+    <div class="line"><strong>رقم القطعة / العقار:</strong> <span id="plot">—</span></div>
+    <div class="line"><strong>المنطقة:</strong> <span id="region">—</span></div>
+    <div class="line"><strong>الجهة / الامتداد:</strong> <span id="direction">—</span></div>
+    <div class="line"><strong>المساحة (م²):</strong> <span id="area">—</span></div>
+
+    <label class="field-title" for="price">السعر (ر.ع)</label>
+    <input id="price" type="number" min="0.001" step="any" inputmode="decimal" placeholder="أدخل السعر أو اتركه فارغاً">
+    <label class="field-title" for="owner">اسم المالك أو الوسيط</label>
+    <input id="owner" type="text" autocomplete="off" placeholder="أدخل الاسم أو اتركه فارغاً">
+
+    <div class="actions">
+      <button id="croquiBtn" onclick="showCroqui()">عرض الكروكي</button>
+      <button id="mapBtn" onclick="showMap()">عرض الأرض على الخريطة</button>
+    </div>
+    <div class="actions">
+      <button id="previousBtn" onclick="previousProperty()">السابق</button>
+      <button id="saveNextBtn" class="primary" onclick="saveAndNext()">حفظ والتالي</button>
+    </div>
+    <div id="message" class="message" role="status"></div>
+    <div id="endActions" class="actions hidden"><button class="primary" onclick="reloadList()">تحديث القائمة</button></div>
+  </section>
+</main>
+
+<script>
+  // الملفات على نفس الاستضافة: index.html بجانب مجلد lib.
+  const API_URL = './api.php';
+  const CROQUI_BASE_URL = './lib/kmls/img/';
+
+  let managerPin = '';
+  let properties = [];
+  let currentIndex = 0;
+  let busy = false;
+  let finishedRound = false;
+  let current = null;
+
+  document.getElementById('pin').addEventListener('keydown', e => {
+    if (e.key === 'Enter') login();
+  });
+
+  async function apiRequest(payload) {
+    const response = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if (!response.ok || !result || result.ok !== true) {
+      throw new Error((result && result.error) || 'تعذر الاتصال بخدمة البيانات.');
+    }
+    return result.data;
+  }
+
+  async function login() {
+    managerPin = document.getElementById('pin').value.trim();
+    if (!managerPin) {
+      setMessage('loginMsg', 'أدخل رمز المدير أولاً.', true);
+      return;
+    }
+    setBusy(true);
+    setMessage('loginMsg', 'جارٍ الاتصال بجدول البيانات…');
+    try {
+      const result = await apiRequest({ action: 'list', pin: managerPin });
+      properties = result.items || [];
+      currentIndex = 0;
+      finishedRound = false;
+      document.getElementById('login').classList.add('hidden');
+      document.getElementById('app').classList.remove('hidden');
+      render();
+    } catch (error) {
+      setMessage('loginMsg', error.message || 'تعذر الاتصال بجدول البيانات.', true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function render() {
+    const message = document.getElementById('message');
+    message.textContent = '';
+    message.classList.remove('error');
+    document.getElementById('endActions').classList.add('hidden');
+
+    if (!properties.length) {
+      current = null;
+      document.getElementById('progress').textContent = 'عدد العقارات غير المكتملة: 0';
+      ['type','plot','region','direction','area'].forEach(id => document.getElementById(id).textContent = '—');
+      document.getElementById('price').value = '';
+      document.getElementById('owner').value = '';
+      message.textContent = 'لا توجد عقارات غير مكتملة حسب البيانات الحالية.';
+      setControlsDisabled(true);
+      return;
+    }
+
+    if (currentIndex >= properties.length) {
+      finishedRound = true;
+      current = null;
+      document.getElementById('progress').textContent = 'انتهت مراجعة جميع العقارات في هذه الجولة';
+      ['type','plot','region','direction','area'].forEach(id => document.getElementById(id).textContent = '—');
+      document.getElementById('price').value = '';
+      document.getElementById('owner').value = '';
+      message.textContent = 'يمكنك تحديث القائمة لإعادة تحميل العقارات التي بقيت غير مكتملة.';
+      setControlsDisabled(true);
+      document.getElementById('endActions').classList.remove('hidden');
+      return;
+    }
+
+    finishedRound = false;
+    current = properties[currentIndex];
+    document.getElementById('progress').textContent = `عدد العقارات غير المكتملة: ${currentIndex + 1}/${properties.length}`;
+    const isLand = String(current.type).includes('أرض');
+    document.getElementById('type').textContent = isLand ? 'أرض' : 'عقار';
+    document.getElementById('plot').textContent = current.plotNum || '—';
+    document.getElementById('region').textContent = current.region || '—';
+    document.getElementById('direction').textContent = current.direction && current.direction !== '-' ? current.direction : 'غير محدد';
+    document.getElementById('area').textContent = current.area || '—';
+    document.getElementById('price').value = current.price || '';
+    document.getElementById('owner').value = current.ownerName || '';
+    setControlsDisabled(false);
+    document.getElementById('previousBtn').disabled = currentIndex === 0;
+  }
+
+  async function saveAndNext() {
+    if (!current || busy) return;
+    const price = document.getElementById('price').value.trim();
+    const ownerName = document.getElementById('owner').value.trim();
+    if (price !== '' && (!Number.isFinite(Number(price)) || Number(price) <= 0)) {
+      setMessage('message', 'أدخل سعراً أكبر من صفر، أو اترك الحقل فارغاً.', true);
+      return;
+    }
+    setBusy(true);
+    setMessage('message', 'جارٍ حفظ البيانات في الجدول…');
+    try {
+      const result = await apiRequest({
+        action: 'save',
+        pin: managerPin,
+        payload: {
+          rowNumber: current.rowNumber,
+          identity: current.identity,
+          price: price,
+          ownerName: ownerName
+        }
+      });
+      if (result.complete) {
+        properties.splice(currentIndex, 1);
+      } else {
+        current.price = result.price || '';
+        current.ownerName = result.ownerName || '';
+        current.rowNumber = result.rowNumber;
+        currentIndex += 1;
+      }
+      render();
+      if (result.complete) setMessage('message', 'تم الحفظ واكتمال بيانات العقار.');
+    } catch (error) {
+      setMessage('message', error.message || 'تعذر حفظ البيانات.', true);
+    } finally {
+      setBusy(false);
+      if (current && currentIndex < properties.length) {
+        document.getElementById('previousBtn').disabled = currentIndex === 0;
+      }
+    }
+  }
+
+  function previousProperty() {
+    if (busy || !properties.length || currentIndex <= 0) return;
+    currentIndex = Math.max(0, currentIndex - 1);
+    render();
+  }
+
+  function showMap() {
+    if (!current) return;
+    const url = current.mapUrl || '';
+    if (url) window.open(url, '_blank', 'noopener');
+  }
+
+  function showCroqui() {
+    if (!current || !current.plotNum) return;
+    // حسب بنية الموقع الأصلية: lib/kmls/img/رقم-القطعة.jpg
+    const url = CROQUI_BASE_URL + encodeURIComponent(String(current.plotNum).trim()) + '.jpg';
+    window.open(url, '_blank', 'noopener');
+  }
+
+  async function reloadList() {
+    if (busy) return;
+    setBusy(true);
+    setMessage('message', 'جارٍ تحديث القائمة…');
+    try {
+      const result = await apiRequest({ action: 'list', pin: managerPin });
+      properties = result.items || [];
+      currentIndex = 0;
+      finishedRound = false;
+      render();
+    } catch (error) {
+      setMessage('message', error.message || 'تعذر تحديث القائمة.', true);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function setControlsDisabled(disabled) {
+    document.getElementById('saveNextBtn').disabled = disabled || busy;
+    document.getElementById('croquiBtn').disabled = disabled;
+    document.getElementById('mapBtn').disabled = disabled;
+    document.getElementById('previousBtn').disabled = disabled || currentIndex === 0;
+    document.getElementById('price').disabled = disabled;
+    document.getElementById('owner').disabled = disabled;
+  }
+
+  function setBusy(value) {
+    busy = value;
+    document.getElementById('loginBtn').disabled = value;
+    document.getElementById('saveNextBtn').disabled = value || !current;
+    document.getElementById('previousBtn').disabled = value || !current || currentIndex === 0;
+  }
+
+  function setMessage(id, text, isError) {
+    const el = document.getElementById(id);
+    el.textContent = text || '';
+    el.classList.toggle('error', Boolean(isError));
+  }
+</script>
+</body>
+</html>
